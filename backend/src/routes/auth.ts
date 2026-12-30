@@ -162,4 +162,4 @@ router.post('/logout', authMiddleware, async (req, res) => {
   })
 })
 
-module.exports = router
+export default router

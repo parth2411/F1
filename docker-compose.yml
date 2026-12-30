@@ -8,8 +8,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      # Allow connections from host
-      POSTGRES_HOST_AUTH_METHOD: md5
     ports:
       - "${POSTGRES_PORT:-5433}:5432"
     volumes:
@@ -23,13 +21,6 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-    command: >
-      bash -c "
-      echo 'host all all 0.0.0.0/0 md5' >> /var/lib/postgresql/data/pg_hba.conf &&
-      echo 'host all all ::/0 md5' >> /var/lib/postgresql/data/pg_hba.conf &&
-      echo \"listen_addresses = '*'\" >> /var/lib/postgresql/data/postgresql.conf &&
-      docker-entrypoint.sh postgres
-      "
 
   # Redis Cache
   redis:

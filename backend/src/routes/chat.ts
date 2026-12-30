@@ -1,65 +1,28 @@
 import express from 'express'
+import Joi from 'joi'
 import { ChatService } from '../services/ChatService'
 import { authMiddleware } from '../middleware/auth'
 
 const router = express.Router()
 const chatService = new ChatService()
 
-// Chat with F1 expert
+const schema = Joi.object({
+  message: Joi.string().trim().min(1).max(2000).required(),
+  session_key: Joi.number().integer().positive().allow(null).default(null),
+  history: Joi.array().max(6).default([]).items(
+    Joi.object({ role: Joi.string().valid('user', 'assistant').required(), content: Joi.string().max(8000).required() })),
+})
+
 router.post('/f1-expert', authMiddleware, async (req, res) => {
+  const { error, value } = schema.validate(req.body)
+  if (error) return res.status(400).json({ success: false, error: error.details[0].message })
   try {
-    const { message, context, history } = req.body
-    const userId = req.user.userId
-
-    if (!message || typeof message !== 'string') {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'Message is required' 
-      })
-    }
-
-    const response = await chatService.processF1Question(
-      userId,
-      message,
-      context,
-      history
-    )
-
-    res.json({
-      success: true,
-      data: {
-        response,
-        timestamp: new Date().toISOString()
-      }
-    })
-  } catch (error) {
-    console.error('Chat error:', error)
-    res.status(500).json({ 
-      success: false, 
-      error: 'Failed to process message' 
-    })
+    const response = await chatService.ask(req.user.userId, value.message, value.session_key, value.history)
+    res.json({ success: true, data: { response } })
+  } catch (err: any) {
+    console.error('Chat error:', err.message)
+    res.status(503).json({ success: false, error: 'The assistant is not available. Check that the AI service is running on port 8002, then ask again.' })
   }
 })
 
-// Get chat history
-router.get('/history', authMiddleware, async (req, res) => {
-  try {
-    const userId = req.user.userId
-    const limit = parseInt(req.query.limit as string) || 10
-    
-    const history = await chatService.getChatHistory(userId, limit)
-    
-    res.json({
-      success: true,
-      data: history
-    })
-  } catch (error) {
-    console.error('Error fetching chat history:', error)
-    res.status(500).json({ 
-      success: false, 
-      error: 'Failed to fetch chat history' 
-    })
-  }
-})
-
-module.exports = router
+export default router

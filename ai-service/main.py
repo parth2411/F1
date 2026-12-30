@@ -1,64 +1,55 @@
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Dict, Optional
-import uvicorn
 import os
-from dotenv import load_dotenv
+from typing import Literal, Optional
 
-# Load environment variables
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from groq import APIError, AsyncGroq
+from pydantic import BaseModel, Field
+
 load_dotenv()
 
-app = FastAPI(title="F1 AI Service", version="1.0.0")
+MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+SYSTEM_PROMPT = """You are a Formula 1 analyst inside a race data dashboard.
+Answer from the DATA when it covers the question, and quote the numbers you used.
+If the data does not contain the answer, say so plainly, then add general F1 knowledge only if it helps
+and label it as general knowledge. WIN CHANCES come from a statistical model: describe them as estimates, explain them with the listed inputs,
+and never present them as certain or as betting advice.
+Never invent lap times, positions, penalties or quotes.
+Rules change between seasons, so do not state a current rule unless you are sure it applies to that year.
+Be concise. Write plain text only: no markdown, tables, headings or source notes."""
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3001"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="F1 AI Service", version="2.0.0")
+client = AsyncGroq(api_key=os.getenv("GROQ_API_KEY") or "missing", timeout=30)
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=8000)
+
 
 class ChatRequest(BaseModel):
-    message: str
-    context: Optional[Dict] = None
-    history: Optional[List[Dict]] = []
+    message: str = Field(min_length=1, max_length=2000)
+    context: Optional[str] = Field(default=None, max_length=20000)
+    history: list[Message] = Field(default=[], max_length=10)
 
-class ChatResponse(BaseModel):
-    response: str
-    sources: Optional[List[Dict]] = []
 
 @app.get("/health")
-async def health_check():
-    """Health check endpoint"""
-    return {
-        "status": "healthy", 
-        "service": "F1 AI Service",
-        "port": os.getenv("PORT", 8002),
-        "groq_configured": bool(os.getenv("GROQ_API_KEY"))
-    }
+async def health():
+    return {"status": "healthy", "service": "F1 AI Service", "groq_configured": bool(os.getenv("GROQ_API_KEY"))}
 
-@app.post("/chat/f1-expert", response_model=ChatResponse)
-async def chat_with_f1_expert(request: ChatRequest):
-    """Chat with the F1 expert AI (placeholder)"""
+
+@app.post("/chat/f1-expert")
+async def chat(request: ChatRequest):
+    system = SYSTEM_PROMPT + (f"\n\nDATA\n{request.context}" if request.context else "")
     try:
-        # Placeholder response until full implementation
-        response = f"Thank you for your question: '{request.message}'. The F1 AI expert is currently being set up. This is a placeholder response."
-        
-        return ChatResponse(
-            response=response,
-            sources=[]
+        completion = await client.chat.completions.create(
+            model=MODEL,
+            messages=[{"role": "system", "content": system}, *[m.model_dump() for m in request.history],
+                      {"role": "user", "content": request.message}],
+            temperature=0.3,
+            max_tokens=2048,
         )
-        
-    except Exception as e:
-        print(f"Error in chat endpoint: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-if __name__ == "__main__":
-    uvicorn.run(
-        "main:app",
-        host="0.0.0.0",
-        port=int(os.getenv("PORT", 8002)),
-        reload=True
-    )
+    except APIError as e:
+        print(f"Groq request failed: {e}")
+        raise HTTPException(status_code=502, detail="The language model did not answer.")
+    return {"response": completion.choices[0].message.content}

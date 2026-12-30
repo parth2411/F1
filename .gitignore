@@ -15,3 +15,7 @@
 
 /ai-service/.env
 
+/backend/.cache
+/backend/dist
+**/.DS_Store
+**/__pycache__

@@ -1,124 +1,63 @@
-import Link from 'next/link'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { BarChart3, Zap, MessageCircle, Globe } from 'lucide-react'
+'use client'
 
-import F1Dashboard from '@/components/F1Dashboard';
+import { useState } from 'react'
+import { ErrorNotice, Skeleton } from '@/components/common/Notice'
+import Calendar from '@/components/season/Calendar'
+import NextSession from '@/components/season/NextSession'
+import ResultsMatrix from '@/components/season/ResultsMatrix'
+import Standings from '@/components/season/Standings'
+import TitleRace from '@/components/season/TitleRace'
+import { useChampionship, useCurrent, useSeason } from '@/lib/api'
 
-export default function Home() {
+export default function SeasonPage() {
+  const current = useCurrent()
+  const [picked, setPicked] = useState<number>()
+  const year = picked ?? current.data?.year
+  const season = useSeason(year)
+  const champ = useChampionship(year)
+
+  if (current.error) return <ErrorNotice error={current.error} retry={() => current.refetch()} />
+  const leader = champ.data?.drivers[0]
+  const over = !!season.data?.length && season.data.every((m) => m.cancelled || Date.parse(m.end) < Date.now())
+
   return (
-    <main>
-      <F1Dashboard />
-    </main>
-  );
+    <div className="space-y-10">
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div>
+          <h1>{year ? `${year} season` : 'Season'}</h1>
+          <p className="mt-1.5 min-h-5 text-sm text-ink-2">
+            {champ.data && !champ.data.rounds.length && 'No races yet. Standings appear after the first round.'}
+            {leader && champ.data!.rounds.length > 0 && (over
+              ? `${leader.name} is champion with ${leader.points} points and ${leader.wins} wins.`
+              : `${leader.name} leads with ${leader.points} points after ${champ.data!.rounds.length} rounds.`)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
+          {current.data?.next && <NextSession next={current.data.next} />}
+          <label className="flex items-center gap-2 text-sm text-ink-2">
+            Season
+            <select value={year ?? ''} onChange={(e) => setPicked(Number(e.target.value))}>
+              {(current.data?.years ?? []).map((y) => <option key={y}>{y}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      {champ.error ? <ErrorNotice error={champ.error} retry={() => champ.refetch()} /> : !champ.data ? (
+        <div className="grid gap-4 lg:grid-cols-[1fr_22rem]"><Skeleton className="h-[30rem]" label="Loading standings" /><Skeleton className="h-[30rem]" /></div>
+      ) : champ.data.rounds.length > 0 && (
+        <>
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <TitleRace key={year} data={champ.data} />
+            <Standings data={champ.data} />
+          </div>
+          <ResultsMatrix data={champ.data} />
+        </>
+      )}
+
+      {season.error ? <ErrorNotice error={season.error} retry={() => season.refetch()} />
+        : !season.data ? <Skeleton className="h-96" label="Loading calendar" />
+        : <Calendar year={year!} meetings={season.data} rounds={champ.data?.rounds ?? []} />}
+    </div>
+  )
 }
-// export default function Home() {
-//   return (
-//     <div className="min-h-screen bg-gradient-to-br from-f1-black to-gray-900 text-white">
-//       <div className="container mx-auto px-6 py-16">
-//         {/* Hero Section */}
-//         <div className="text-center mb-16">
-//           <h1 className="text-6xl font-bold mb-6 bg-gradient-to-r from-f1-red to-red-600 bg-clip-text text-transparent">
-//             F1 Dashboard
-//           </h1>
-//           <p className="text-xl text-gray-300 mb-8 max-w-3xl mx-auto">
-//             Experience Formula 1 like never before with real-time telemetry, advanced analytics, 
-//             and AI-powered insights. Your gateway to the world's fastest motorsport.
-//           </p>
-//           <div className="flex gap-4 justify-center">
-//             <Link href="/dashboard">
-//               <Button size="lg" variant="f1" className="text-lg px-8 py-3">
-//                 Launch Dashboard
-//               </Button>
-//             </Link>
-//             <Link href="/auth/register">
-//               <Button size="lg" variant="outline" className="text-lg px-8 py-3">
-//                 Get Started
-//               </Button>
-//             </Link>
-//           </div>
-//         </div>
-
-//         {/* Features Grid */}
-//         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-16">
-//           <Card className="bg-gray-800/50 border-gray-700">
-//             <CardHeader>
-//               <Zap className="w-8 h-8 text-f1-red mb-2" />
-//               <CardTitle className="text-white">Real-time Data</CardTitle>
-//             </CardHeader>
-//             <CardContent>
-//               <p className="text-gray-300">
-//                 Live telemetry, timing, and race updates as they happen
-//               </p>
-//             </CardContent>
-//           </Card>
-
-//           <Card className="bg-gray-800/50 border-gray-700">
-//             <CardHeader>
-//               <BarChart3 className="w-8 h-8 text-f1-red mb-2" />
-//               <CardTitle className="text-white">Advanced Analytics</CardTitle>
-//             </CardHeader>
-//             <CardContent>
-//               <p className="text-gray-300">
-//                 Deep dive into performance data with interactive charts
-//               </p>
-//             </CardContent>
-//           </Card>
-
-//           <Card className="bg-gray-800/50 border-gray-700">
-//             <CardHeader>
-//               <MessageCircle className="w-8 h-8 text-f1-red mb-2" />
-//               <CardTitle className="text-white">AI Assistant</CardTitle>
-//             </CardHeader>
-//             <CardContent>
-//               <p className="text-gray-300">
-//                 Chat with our F1 expert AI for insights and analysis
-//               </p>
-//             </CardContent>
-//           </Card>
-
-//           <Card className="bg-gray-800/50 border-gray-700">
-//             <CardHeader>
-//               <Globe className="w-8 h-8 text-f1-red mb-2" />
-//               <CardTitle className="text-white">Global Coverage</CardTitle>
-//             </CardHeader>
-//             <CardContent>
-//               <p className="text-gray-300">
-//                 Complete coverage of all F1 sessions and races
-//               </p>
-//             </CardContent>
-//           </Card>
-//         </div>
-
-//         {/* Status Section */}
-//         <div className="text-center">
-//           <Card className="bg-gray-800/50 border-gray-700 max-w-2xl mx-auto">
-//             <CardHeader>
-//               <CardTitle className="text-white">System Status</CardTitle>
-//             </CardHeader>
-//             <CardContent>
-//               <div className="space-y-2">
-//                 <div className="flex justify-between items-center">
-//                   <span className="text-gray-300">Frontend</span>
-//                   <span className="text-green-400">✅ Online</span>
-//                 </div>
-//                 <div className="flex justify-between items-center">
-//                   <span className="text-gray-300">Backend API</span>
-//                   <span className="text-yellow-400">🔄 Starting...</span>
-//                 </div>
-//                 <div className="flex justify-between items-center">
-//                   <span className="text-gray-300">AI Service</span>
-//                   <span className="text-yellow-400">🔄 Starting...</span>
-//                 </div>
-//                 <div className="flex justify-between items-center">
-//                   <span className="text-gray-300">F1 Data</span>
-//                   <span className="text-yellow-400">🔄 Loading...</span>
-//                 </div>
-//               </div>
-//             </CardContent>
-//           </Card>
-//         </div>
-//       </div>
-//     </div>
-//   )
-// }

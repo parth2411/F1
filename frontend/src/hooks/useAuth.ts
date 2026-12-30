@@ -1,116 +1,41 @@
-import { useState, useEffect } from 'react'
-import { User, LoginRequest, RegisterRequest } from '@/types/auth'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, ApiError } from '@/lib/api'
 
+export interface User { id: number; email: string; first_name: string; last_name: string }
+type Session = { user: User; token: string }
+
+const TOKEN = 'auth_token'
+export const getToken = () => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN))
+
+/** Shared through the query cache, so the header updates the moment someone signs in. */
 export function useAuth() {
-  const [user, setUser] = useState<User | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    // Check if user is logged in on mount
-    const token = localStorage.getItem('auth_token')
-    if (token) {
-      // Verify token with backend
-      verifyToken(token)
-    } else {
-      setIsLoading(false)
-    }
-  }, [])
-
-  const verifyToken = async (token: string) => {
-    try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/verify`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
+  const qc = useQueryClient()
+  const me = useQuery<User | null>({
+    queryKey: ['me'],
+    queryFn: async () => {
+      const token = getToken()
+      if (!token) return null
+      try {
+        return (await api<{ user: User }>('/auth/verify', { token })).user
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+          localStorage.removeItem(TOKEN)
+          return null
         }
-      })
-      
-      if (response.ok) {
-        const data = await response.json()
-        setUser(data.user)
-      } else {
-        localStorage.removeItem('auth_token')
+        throw err
       }
-    } catch (err) {
-      console.error('Token verification failed:', err)
-      localStorage.removeItem('auth_token')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const login = async (credentials: LoginRequest) => {
-    try {
-      setIsLoading(true)
-      setError(null)
-      
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(credentials)
-      })
-      
-      const data = await response.json()
-      
-      if (data.success) {
-        localStorage.setItem('auth_token', data.token)
-        setUser(data.user)
-        return true
-      } else {
-        throw new Error(data.error)
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed')
-      return false
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const register = async (userData: RegisterRequest) => {
-    try {
-      setIsLoading(true)
-      setError(null)
-      
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(userData)
-      })
-      
-      const data = await response.json()
-      
-      if (data.success) {
-        localStorage.setItem('auth_token', data.token)
-        setUser(data.user)
-        return true
-      } else {
-        throw new Error(data.error)
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed')
-      return false
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
+    },
+  })
+  const submit = useMutation<Session, Error, { path: 'login' | 'register'; body: Record<string, string> }>({
+    mutationFn: ({ path, body }) => api<Session>(`/auth/${path}`, { method: 'POST', body }),
+    onSuccess: ({ user, token }) => {
+      localStorage.setItem(TOKEN, token)
+      qc.setQueryData(['me'], user)
+    },
+  })
   const logout = () => {
-    localStorage.removeItem('auth_token')
-    setUser(null)
+    localStorage.removeItem(TOKEN)
+    qc.setQueryData(['me'], null)
   }
-
-  return {
-    user,
-    isLoading,
-    error,
-    login,
-    register,
-    logout,
-    isAuthenticated: !!user
-  }
+  return { user: me.data ?? null, isLoading: me.isLoading, submit, logout }
 }
